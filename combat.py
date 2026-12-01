@@ -13,6 +13,7 @@ HIT_COOLDOWN = 0.75
 class Monster(Protocol):
     rect: pygame.Rect
     hp: int
+    contact_damage: int
 
     def take_damage(self, amount: int) -> None: ...
 
@@ -76,15 +77,24 @@ class CombatSystem:
 
         for monster in monsters:
             if monster.hp > 0 and player_rect.colliderect(monster.rect):
-                self.hp = max(0, self.hp - 1)
+                damage = getattr(monster, "contact_damage", 1)
+                self.hp = max(0, self.hp - damage)
                 self.hit_cooldown = HIT_COOLDOWN
                 return True
         return False
+
+    def take_area_damage(self, amount):
+        if self.game_over or self.hit_cooldown > 0 or self.shield_remaining > 0:
+            return False
+        self.hp = max(0, self.hp - amount)
+        self.hit_cooldown = HIT_COOLDOWN
+        return True
 
     def reset(self, monsters: Iterable[Monster] = ()):
         self.hp = self.max_hp
         self.facing.update(1, 0)
         self.attack_cooldown = 0.0
         self.hit_cooldown = 0.0
+        self.shield_remaining = 0.0
         for monster in monsters:
             monster.reset()
