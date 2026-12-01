@@ -62,9 +62,7 @@ def get_stage_map(stage_index):
 
 def get_map_size(stage_index=0):
     stage_map = get_stage_map(stage_index)
-    width = len(stage_map[0])
-    height = len(stage_map)
-    return width, height
+    return len(stage_map[0]), len(stage_map)
 
 
 def get_tile_size(stage_index=0):
@@ -74,11 +72,9 @@ def get_tile_size(stage_index=0):
 def get_tile_origin(floor_rect, stage_index=0):
     map_width, map_height = get_map_size(stage_index)
     tile_size = get_tile_size(stage_index)
-    map_pixel_width = map_width * tile_size
-    map_pixel_height = map_height * tile_size
     return pygame.Vector2(
-        floor_rect.centerx - map_pixel_width / 2,
-        floor_rect.centery - map_pixel_height / 2,
+        floor_rect.centerx - map_width * tile_size / 2,
+        floor_rect.centery - map_height * tile_size / 2,
     )
 
 
@@ -94,8 +90,8 @@ def tile_rect(column, row, floor_rect, stage_index=0):
 
 
 def get_special_tiles(floor_rect, stage_index=0):
-    stage_map = get_stage_map(stage_index)
-    for row, line in enumerate(stage_map):
+    start = exit_tile = None
+    for row, line in enumerate(get_stage_map(stage_index)):
         for column, tile in enumerate(line):
             if tile == "S":
                 start = tile_rect(column, row, floor_rect, stage_index)
@@ -105,22 +101,34 @@ def get_special_tiles(floor_rect, stage_index=0):
 
 
 def get_wall_rects(floor_rect, stage_index=0):
-    walls = []
-    stage_map = get_stage_map(stage_index)
-    for row, line in enumerate(stage_map):
-        for column, tile in enumerate(line):
-            if tile == "#":
-                walls.append(tile_rect(column, row, floor_rect, stage_index))
-    return walls
+    return [
+        tile_rect(column, row, floor_rect, stage_index)
+        for row, line in enumerate(get_stage_map(stage_index))
+        for column, tile in enumerate(line)
+        if tile == "#"
+    ]
 
 
 def get_object_rects(floor_rect, stage_index=0):
     objects = {}
-    stage_map = get_stage_map(stage_index)
-    for row, line in enumerate(stage_map):
+    for row, line in enumerate(get_stage_map(stage_index)):
         for column, tile in enumerate(line):
             if tile in ("K", "H", "P", "B", "G"):
                 objects.setdefault(tile, []).append(
                     tile_rect(column, row, floor_rect, stage_index)
                 )
     return objects
+
+
+def get_monster_spawns(floor_rect, stage_index=0):
+    """Return (monster kind, tile rect) pairs for the selected stage."""
+    spawns_by_stage = (
+        (("goblin", 3, 1), ("orc", 10, 7)),
+        (("goblin", 7, 5), ("orc", 14, 11)),
+        (("goblin", 6, 5), ("orc", 6, 9), ("skeleton_mage", 7, 7)),
+    )
+    spawns = spawns_by_stage[max(0, min(stage_index, len(spawns_by_stage) - 1))]
+    return [
+        (kind, tile_rect(column, row, floor_rect, stage_index))
+        for kind, column, row in spawns
+    ]
