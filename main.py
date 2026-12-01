@@ -30,6 +30,7 @@ LASER_COOLDOWN = 0.28
 SPEED_DURATION = 8.0
 SHIELD_DURATION = 8.0
 ATTACK_ANIMATION_DURATION = 0.25
+ATTACK_HITSTOP_DURATION = 0.045
 SWORD_TRAIL_DURATION = 0.2
 SWORD_TRAIL_SIZE = 96
 
@@ -120,6 +121,18 @@ def update_sprite_facing(facing_left, direction):
     return facing_left
 
 
+def advance_attack_animation(delta_time, time_remaining, hitstop_remaining, hitstop_applied):
+    if time_remaining <= 0:
+        return 0.0, 0.0, hitstop_applied
+    if hitstop_remaining > 0:
+        return time_remaining, max(0.0, hitstop_remaining - delta_time), hitstop_applied
+    next_time = max(0.0, time_remaining - delta_time)
+    midpoint = ATTACK_ANIMATION_DURATION / 2
+    if not hitstop_applied and time_remaining > midpoint >= next_time:
+        return midpoint, ATTACK_HITSTOP_DURATION, True
+    return next_time, 0.0, hitstop_applied
+
+
 def get_movement_direction(keys):
     horizontal = int(keys[pygame.K_RIGHT] or keys[pygame.K_d]) - int(keys[pygame.K_LEFT] or keys[pygame.K_a])
     vertical = int(keys[pygame.K_DOWN] or keys[pygame.K_s]) - int(keys[pygame.K_UP] or keys[pygame.K_w])
@@ -144,6 +157,12 @@ def move_player(player, player_position, direction, delta_time, floor_rect, wall
         if any(player.colliderect(wall) for wall in walls):
             player_position[axis] -= direction[axis] * speed * delta_time
             player.center = (round(player_position.x), round(player_position.y))
+
+
+def reset_game(player, player_position, start_rect):
+    player.center = start_rect.center
+    player_position.update(player.center)
+    return False
 
 
 def format_clear_time(total_seconds):
@@ -178,8 +197,9 @@ def draw_item(screen, item_type, rect):
         pygame.draw.rect(screen, (48, 58, 90), (cx - 3, cy + 4, 7, 10))
 
 
-def draw_active_effects(screen, speed_remaining, shield_remaining):
-    for index, (kind, remaining) in enumerate((("P", speed_remaining), ("B", shield_remaining))):
+def draw_active_effects(screen, small_font, speed_remaining, shield_remaining):
+    effects = (("P", speed_remaining), ("B", shield_remaining))
+    for index, (kind, remaining) in enumerate(effects):
         if remaining <= 0:
             continue
         rect = pygame.Rect(0, 0, 30, 30)
@@ -224,7 +244,7 @@ def draw_dungeon(screen, title_font, small_font, room_rect, hp=MAX_HP, game_over
     else:
         screen.blit(small_font.render("BOSS STAGE", True, SUCCESS_TEXT), (190, 54))
     screen.blit(small_font.render(f"TIME {format_clear_time(elapsed_time)}", True, TEXT), (650, 54))
-    draw_active_effects(screen, speed_remaining, shield_remaining)
+    draw_active_effects(screen, small_font, speed_remaining, shield_remaining)
 
     pygame.draw.rect(screen, WALL, room_rect, border_radius=8)
     floor = room_rect.inflate(-18, -18)
@@ -291,8 +311,22 @@ def main():
     walls, key_rects, item_rects, stage_monsters = [], [], {}, []
     load_stage()
     running = True
+    game_started = False
+
     while running:
         dt = min(clock.tick(FPS) / 1000, 0.05)
+
+        if not game_started:
+            touch_input.draw_intro(screen)
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    running = False
+                elif touch_input.handle_intro_event(event):
+                    game_started = True
+            continue
+
         attack_remaining = max(0.0, attack_remaining - dt)
         speed_remaining = max(0.0, speed_remaining - dt)
         laser_cooldown = max(0.0, laser_cooldown - dt)
@@ -315,6 +349,7 @@ def main():
                 speed_remaining = elapsed = 0.0
                 projectiles.clear()
                 load_stage()
+
         combat_system.update(dt)
         if not final_cleared and not combat_system.game_over:
             direction = get_movement_direction(pygame.key.get_pressed()) + touch_input.direction
@@ -375,7 +410,8 @@ def main():
         projectiles = [projectile for projectile in projectiles if projectile.active]
 
         if stage_index == dungeon_map.BOSS_STAGE_INDEX and reward_chest is None:
-            boss = next((monster for monster in stage_monsters if isinstance(monster, monster_types.SkeletonMage)), None)
+            boss = next((monster for monster in stage_monsters
+                         if isinstance(monster, monster_types.SkeletonMage)), None)
             if boss is not None and not boss.alive:
                 reward_chest = pygame.Rect(0, 0, 34, 28)
                 reward_chest.center = boss.rect.center
