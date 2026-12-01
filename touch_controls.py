@@ -4,6 +4,57 @@ import sys
 import pygame
 
 
+INTRO_DURATION_MS = 2000
+_intro_shown = False
+
+
+def _draw_pixel_title(screen):
+    """Show a brief, pixelated black title card before gameplay begins."""
+    screen.fill((0, 0, 0))
+    width, height = screen.get_size()
+    base_size = max(24, min(42, width // 18))
+    font = pygame.font.SysFont("couriernew", base_size, bold=True)
+    title = font.render("DUNGEON ESCAPE", False, (236, 222, 220))
+
+    # Render small and scale with nearest-neighbour filtering to mimic pixel lettering.
+    pixel_scale = 3
+    pixel_title = pygame.transform.scale(
+        title,
+        (max(1, title.get_width() // pixel_scale), max(1, title.get_height() // pixel_scale)),
+    )
+    pixel_title = pygame.transform.scale(
+        pixel_title,
+        (pixel_title.get_width() * pixel_scale, pixel_title.get_height() * pixel_scale),
+    )
+    title_rect = pixel_title.get_rect(center=(width // 2, height // 2))
+
+    shadow = pixel_title.copy()
+    shadow.fill((73, 52, 72, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    screen.blit(shadow, title_rect.move(4, 5))
+    screen.blit(pixel_title, title_rect)
+    pygame.display.flip()
+
+
+def _show_intro_once(screen):
+    global _intro_shown
+    if _intro_shown:
+        return
+    _intro_shown = True
+    _draw_pixel_title(screen)
+    clock = pygame.time.Clock()
+    started_at = pygame.time.get_ticks()
+    close_requested = False
+    while pygame.time.get_ticks() - started_at < INTRO_DURATION_MS:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                close_requested = True
+        if close_requested:
+            # Keep the close event for the normal game loop to handle immediately.
+            pygame.event.post(pygame.event.Event(pygame.QUIT))
+            break
+        clock.tick(60)
+
+
 class TouchControls:
     """화면 왼쪽의 자유 이동 조이스틱과 오른쪽의 공격 버튼."""
 
@@ -14,6 +65,7 @@ class TouchControls:
         self._joystick_pointer = None
         self._joystick_direction = pygame.Vector2()
         self._attack_requested = False
+        _show_intro_once(pygame.display.get_surface())
 
     def resize(self, screen_size):
         self.screen_size = tuple(screen_size)
@@ -26,7 +78,7 @@ class TouchControls:
         joystick_radius = round(54 * scale)
         attack_center = (round(width - 85 * scale), round(height - 112 * scale))
         attack_radius = round(42 * scale)
-        
+
         return (
             joystick_center,
             joystick_radius,
