@@ -1,11 +1,85 @@
-import math
 import sys
 
 import pygame
 
 
 INTRO_FADE_DURATION_MS = 3000
-PIXEL_SCALE = 3
+CLEAR_TITLE = "ALL STAGE CLEAR!"
+
+
+def _ornament_text(text, font, color, size=None):
+    """Render bold fantasy lettering with a shaded bevel and moss-like flecks."""
+    if size is not None:
+        font = pygame.font.SysFont(("georgia", "serif"), size, bold=True, italic=True)
+    rendered = font.render(text, True, color)
+    pad = max(8, rendered.get_height() // 5)
+    canvas = pygame.Surface((rendered.get_width() + pad * 2,
+                             rendered.get_height() + pad * 2), pygame.SRCALPHA)
+    rect = rendered.get_rect(center=canvas.get_rect().center)
+
+    # Deep shadow and dark green edge give the letters a carved, raised look.
+    for dx, dy, shade in ((5, 7, (8, 7, 13, 230)), (3, 4, (39, 27, 38, 255)),
+                          (-1, -1, (52, 83, 54, 255))):
+        canvas.blit(rendered, rect.move(dx, dy), special_flags=pygame.BLEND_RGBA_MULT)
+        # Tint the offset copy while retaining the glyph alpha.
+        tinted = rendered.copy()
+        tinted.fill(shade, special_flags=pygame.BLEND_RGBA_MULT)
+        canvas.blit(tinted, rect.move(dx, dy))
+
+    # Gold-to-ivory vertical fill, masked by the font shape.
+    fill = pygame.Surface(rendered.get_size(), pygame.SRCALPHA)
+    height = max(1, rendered.get_height())
+    for y in range(height):
+        t = y / height
+        band = (round(179 + 66 * t), round(206 - 46 * t), round(131 - 57 * t), 255)
+        pygame.draw.line(fill, band, (0, y), (rendered.get_width(), y))
+    fill.blit(rendered, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    canvas.blit(fill, rect)
+
+    # Small irregular moss flecks on the upper edges and fine cracks across the face.
+    seed = sum(ord(char) for char in text)
+    for index in range(max(4, rendered.get_width() // 26)):
+        x = pad + (seed * (index + 7) + index * 37) % max(1, rendered.get_width())
+        y = pad + (seed * (index + 3) + index * 13) % max(1, rendered.get_height() // 2)
+        if rendered.get_at((x - pad, y - pad)).a:
+            pygame.draw.circle(canvas, (100, 145, 75, 235), (x, y), 1 + index % 2)
+    for index in range(max(2, rendered.get_width() // 150)):
+        x = pad + (seed * (index + 11) + 71) % max(1, rendered.get_width())
+        y = pad + (seed * (index + 5) + 29) % max(1, rendered.get_height())
+        pygame.draw.line(canvas, (75, 57, 48, 200), (x, y), (x + 4, y + 7), 1)
+    return canvas
+
+
+class _ClearTitleFont:
+    """Pass-through pygame font that decorates the game's final-clear heading."""
+
+    def __init__(self, font):
+        self._font = font
+
+    def render(self, text, antialias, color, background=None):
+        if text == CLEAR_TITLE:
+            return _ornament_text("DUNGEON CLEAR", self._font, color)
+        if background is None:
+            return self._font.render(text, antialias, color)
+        return self._font.render(text, antialias, color, background)
+
+    def __getattr__(self, name):
+        return getattr(self._font, name)
+
+
+# Main's existing final-clear heading uses SysFont("malgungothic", 36).
+# Decorate only that heading; leave all other game and UI fonts unchanged.
+_original_sysfont = pygame.font.SysFont
+
+
+def _styled_sysfont(name, size, bold=False, italic=False):
+    font = _original_sysfont(name, size, bold=bold, italic=italic)
+    if name == "malgungothic" and size == 36:
+        return _ClearTitleFont(font)
+    return font
+
+
+pygame.font.SysFont = _styled_sysfont
 
 
 class TouchControls:
@@ -25,59 +99,45 @@ class TouchControls:
     def resize(self, screen_size):
         self.screen_size = tuple(screen_size)
 
-    @staticmethod
-    def _pixelated_text(text, font, color, scale=PIXEL_SCALE):
-        rendered = font.render(text, False, color)
-        small_size = (max(1, rendered.get_width() // scale),
-                      max(1, rendered.get_height() // scale))
-        small = pygame.transform.scale(rendered, small_size)
-        return pygame.transform.scale(small, (small_size[0] * scale, small_size[1] * scale))
-
     def draw_intro(self, screen):
-        """Draw title animation and a start button; no gameplay runs until clicked."""
-        screen.fill((0, 0, 0))
+        screen.fill((7, 8, 11))
         width, height = screen.get_size()
         elapsed = max(0, pygame.time.get_ticks() - self.intro_started_at)
         progress = min(1.0, elapsed / INTRO_FADE_DURATION_MS)
         alpha = round(255 * progress)
 
-        title_font = pygame.font.SysFont("couriernew", max(24, min(52, width // 15)), bold=True)
-        title_surface = self._pixelated_text("DUNGEON ESCAPE", title_font, (255, 242, 238))
-        title_surface.set_alpha(alpha)
-        title_rect = title_surface.get_rect(center=(width // 2, height // 2 - 55))
-        shadow = title_surface.copy()
-        shadow.fill((91, 55, 87, alpha), special_flags=pygame.BLEND_RGBA_MULT)
-        screen.blit(shadow, title_rect.move(4, 5))
-        screen.blit(title_surface, title_rect)
+        title_font = pygame.font.SysFont(("georgia", "serif"), max(34, min(64, width // 12)),
+                                         bold=True, italic=True)
+        title = _ornament_text("DUNGEON ESCAPE", title_font, (255, 242, 220))
+        title.set_alpha(alpha)
+        screen.blit(title, title.get_rect(center=(width // 2, height // 2 - 60)))
 
         if progress >= 1.0:
-            button_width = min(300, width - 48)
-            self.start_button_rect = pygame.Rect(0, 0, button_width, 62)
+            button_width = min(310, width - 48)
+            self.start_button_rect = pygame.Rect(0, 0, button_width, 68)
             self.start_button_rect.center = (width // 2, height // 2 + 55)
-            pygame.draw.rect(screen, (99, 63, 100), self.start_button_rect, border_radius=4)
-            pygame.draw.rect(screen, (230, 199, 166), self.start_button_rect, 3, border_radius=4)
-            button_font = pygame.font.SysFont("couriernew", 24, bold=True)
-            label = self._pixelated_text("GAME START", button_font, (255, 244, 220), scale=2)
+            pygame.draw.rect(screen, (37, 57, 43), self.start_button_rect, border_radius=18)
+            pygame.draw.rect(screen, (165, 190, 123), self.start_button_rect, 3, border_radius=18)
+            pygame.draw.rect(screen, (83, 111, 76), self.start_button_rect.inflate(-10, -10),
+                             1, border_radius=13)
+            label_font = pygame.font.SysFont(("georgia", "serif"), 28, bold=True)
+            label = label_font.render("게임 시작", True, (255, 238, 195))
             screen.blit(label, label.get_rect(center=self.start_button_rect.center))
         else:
             self.start_button_rect = pygame.Rect(0, 0, 1, 1)
-
         pygame.display.flip()
 
     def handle_intro_event(self, event):
         """Return True only when the fully revealed start button is pressed."""
-        if not self.intro_active:
-            return False
-        elapsed = pygame.time.get_ticks() - self.intro_started_at
-        if elapsed < INTRO_FADE_DURATION_MS:
+        if not self.intro_active or pygame.time.get_ticks() - self.intro_started_at < INTRO_FADE_DURATION_MS:
             return False
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self.start_button_rect.collidepoint(event.pos):
                 self.intro_active = False
                 return True
         if event.type == pygame.FINGERDOWN:
-            position = (event.x * self.screen_size[0], event.y * self.screen_size[1])
-            if self.start_button_rect.collidepoint(position):
+            point = (event.x * self.screen_size[0], event.y * self.screen_size[1])
+            if self.start_button_rect.collidepoint(point):
                 self.intro_active = False
                 return True
         return False
@@ -127,8 +187,7 @@ class TouchControls:
 
     @staticmethod
     def _finger_position(event, screen_size):
-        width, height = screen_size
-        return event.x * width, event.y * height
+        return event.x * screen_size[0], event.y * screen_size[1]
 
     def handle_event(self, event):
         """입력을 처리하고, 이번 이벤트에서 공격이 눌렸으면 True를 반환."""
@@ -180,6 +239,6 @@ class TouchControls:
         pygame.draw.circle(overlay, (255, 220, 220, 210), attack_center, attack_radius,
                            max(2, round(3 * scale)))
         label_font = pygame.font.Font(None, max(18, round(25 * scale)))
-        attack_label = label_font.render("ATK", True, (255, 255, 255))
-        overlay.blit(attack_label, attack_label.get_rect(center=attack_center))
+        overlay.blit(label_font.render("ATK", True, (255, 255, 255)),
+                     pygame.font.Font(None, max(18, round(25 * scale))).render("ATK", True, (255, 255, 255)).get_rect(center=attack_center))
         screen.blit(overlay, (0, 0))
