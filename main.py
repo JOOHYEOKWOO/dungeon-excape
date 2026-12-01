@@ -30,7 +30,6 @@ LASER_COOLDOWN = 0.28
 SPEED_DURATION = 8.0
 SHIELD_DURATION = 8.0
 ATTACK_ANIMATION_DURATION = 0.25
-ATTACK_HITSTOP_DURATION = 0.045
 SWORD_TRAIL_DURATION = 0.2
 SWORD_TRAIL_SIZE = 96
 
@@ -121,18 +120,6 @@ def update_sprite_facing(facing_left, direction):
     return facing_left
 
 
-def advance_attack_animation(delta_time, time_remaining, hitstop_remaining, hitstop_applied):
-    if time_remaining <= 0:
-        return 0.0, 0.0, hitstop_applied
-    if hitstop_remaining > 0:
-        return time_remaining, max(0.0, hitstop_remaining - delta_time), hitstop_applied
-    next_time = max(0.0, time_remaining - delta_time)
-    midpoint = ATTACK_ANIMATION_DURATION / 2
-    if not hitstop_applied and time_remaining > midpoint >= next_time:
-        return midpoint, ATTACK_HITSTOP_DURATION, True
-    return next_time, 0.0, hitstop_applied
-
-
 def get_movement_direction(keys):
     horizontal = int(keys[pygame.K_RIGHT] or keys[pygame.K_d]) - int(keys[pygame.K_LEFT] or keys[pygame.K_a])
     vertical = int(keys[pygame.K_DOWN] or keys[pygame.K_s]) - int(keys[pygame.K_UP] or keys[pygame.K_w])
@@ -157,12 +144,6 @@ def move_player(player, player_position, direction, delta_time, floor_rect, wall
         if any(player.colliderect(wall) for wall in walls):
             player_position[axis] -= direction[axis] * speed * delta_time
             player.center = (round(player_position.x), round(player_position.y))
-
-
-def reset_game(player, player_position, start_rect):
-    player.center = start_rect.center
-    player_position.update(player.center)
-    return False
 
 
 def format_clear_time(total_seconds):
@@ -197,9 +178,8 @@ def draw_item(screen, item_type, rect):
         pygame.draw.rect(screen, (48, 58, 90), (cx - 3, cy + 4, 7, 10))
 
 
-def draw_active_effects(screen, small_font, speed_remaining, shield_remaining):
-    effects = (("P", speed_remaining), ("B", shield_remaining))
-    for index, (kind, remaining) in enumerate(effects):
+def draw_active_effects(screen, speed_remaining, shield_remaining):
+    for index, (kind, remaining) in enumerate((("P", speed_remaining), ("B", shield_remaining))):
         if remaining <= 0:
             continue
         rect = pygame.Rect(0, 0, 30, 30)
@@ -223,18 +203,28 @@ def draw_dungeon_gate(screen, rect):
     pygame.draw.rect(screen, (205, 179, 126), frame, 2, border_radius=5)
 
 
-def draw_dungeon(screen, title_font, small_font, room_rect, walls, escaped=False, hp=MAX_HP,
-                 game_over=False, stage_index=0, key_collected=False, laser_collected=False,
-                 speed_remaining=0.0, shield_remaining=0.0, message="", final_cleared=False,
-                 elapsed_time=0.0, mouse_position=None):
+def draw_reward_chest(screen, rect):
+    pygame.draw.rect(screen, (94, 52, 31), rect, border_radius=3)
+    pygame.draw.rect(screen, (194, 127, 54), rect, 3, border_radius=3)
+    pygame.draw.rect(screen, (218, 172, 76), (rect.centerx - 4, rect.centery - 3, 8, 10))
+    pygame.draw.circle(screen, (255, 226, 130), (rect.centerx, rect.centery + 1), 2)
+
+
+def draw_dungeon(screen, title_font, small_font, room_rect, hp=MAX_HP, game_over=False,
+                 stage_index=0, key_collected=False, laser_collected=False,
+                 speed_remaining=0.0, shield_remaining=0.0, message="",
+                 final_cleared=False, elapsed_time=0.0, exit_rect=None):
     screen.fill(BACKGROUND)
     screen.blit(title_font.render("Dungeon Escape", True, TEXT), (36, 12))
     draw_hearts(screen, small_font, hp)
     screen.blit(small_font.render(f"STAGE {stage_index + 1} / {dungeon_map.get_stage_count()}", True, TEXT), (36, 54))
-    screen.blit(small_font.render("열쇠: 획득" if key_collected else "열쇠: 없음", True, KEY_COLOR if key_collected else MUTED_TEXT), (190, 54))
-    screen.blit(small_font.render("레이저: 보유" if laser_collected else "칼", True, LASER_COLOR if laser_collected else MUTED_TEXT), (320, 54))
+    if stage_index < dungeon_map.BOSS_STAGE_INDEX:
+        screen.blit(small_font.render("열쇠: 획득" if key_collected else "열쇠: 없음", True, KEY_COLOR if key_collected else MUTED_TEXT), (190, 54))
+        screen.blit(small_font.render("레이저: 보유" if laser_collected else "칼", True, LASER_COLOR if laser_collected else MUTED_TEXT), (320, 54))
+    else:
+        screen.blit(small_font.render("BOSS STAGE", True, SUCCESS_TEXT), (190, 54))
     screen.blit(small_font.render(f"TIME {format_clear_time(elapsed_time)}", True, TEXT), (650, 54))
-    draw_active_effects(screen, small_font, speed_remaining, shield_remaining)
+    draw_active_effects(screen, speed_remaining, shield_remaining)
 
     pygame.draw.rect(screen, WALL, room_rect, border_radius=8)
     floor = room_rect.inflate(-18, -18)
@@ -244,8 +234,8 @@ def draw_dungeon(screen, title_font, small_font, room_rect, walls, escaped=False
             rect = dungeon_map.tile_rect(column, row, floor, stage_index)
             pygame.draw.rect(screen, WALL if tile == "#" else FLOOR, rect)
             pygame.draw.rect(screen, WALL_EDGE if tile == "#" else FLOOR_LINE, rect, 1)
-    _, exit_rect = dungeon_map.get_special_tiles(floor, stage_index)
-    draw_dungeon_gate(screen, exit_rect)
+    if exit_rect is not None:
+        draw_dungeon_gate(screen, exit_rect)
 
     controls = small_font.render("이동: WASD / 방향키     공격: SPACE     재시작: R     종료: ESC", True, TEXT)
     screen.blit(controls, ((screen.get_width() - controls.get_width()) // 2, screen.get_height() - controls.get_height() - 6))
@@ -254,8 +244,6 @@ def draw_dungeon(screen, title_font, small_font, room_rect, walls, escaped=False
         screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 42)))
         label = small_font.render(f"CLEAR TIME: {format_clear_time(elapsed_time)}", True, TEXT)
         screen.blit(label, label.get_rect(center=(SCREEN_WIDTH // 2, 78)))
-    elif escaped:
-        screen.blit(title_font.render("탈출 성공!", True, SUCCESS_TEXT), (320, 22))
     elif game_over:
         screen.blit(title_font.render("게임 오버", True, SUCCESS_TEXT), (320, 22))
     if message:
@@ -284,9 +272,10 @@ def main():
     attack_remaining = 0.0
     attack_direction = pygame.Vector2(1, 0)
     facing_left = False
+    reward_chest = None
 
     def load_stage():
-        nonlocal start_rect, exit_rect, walls, key_rects, item_rects, stage_monsters
+        nonlocal start_rect, exit_rect, walls, key_rects, item_rects, stage_monsters, reward_chest
         start_rect, exit_rect = dungeon_map.get_special_tiles(floor_rect, stage_index)
         walls = dungeon_map.get_wall_rects(floor_rect, stage_index)
         objects = dungeon_map.get_object_rects(floor_rect, stage_index)
@@ -294,6 +283,7 @@ def main():
         item_rects = {key: list(value) for key, value in objects.items() if key != "K"}
         stage_monsters = [monster_types.create_monster(kind, rect)
                           for kind, rect in dungeon_map.get_monster_spawns(floor_rect, stage_index)]
+        reward_chest = None
         player.center = start_rect.center
         player_position.update(player.center)
 
@@ -346,7 +336,7 @@ def main():
             for monster in stage_monsters:
                 if monster.alive and monster.update(dt, player, walls, floor_rect):
                     combat_system.take_area_damage(monster_types.MAGE_AREA_DAMAGE)
-                    message = "해골마법사의 광역 마법!"
+                    message = "보스의 광역 마법!"
             for rect in list(key_rects):
                 if player.colliderect(rect):
                     key_rects.remove(rect)
@@ -369,14 +359,12 @@ def main():
                     elif item_type == "G":
                         laser_collected = True
                         message = "레이저 건 획득!"
-            if player.colliderect(exit_rect) and key_collected:
-                if stage_index + 1 < dungeon_map.get_stage_count():
-                    stage_index += 1
-                    projectiles.clear()
-                    load_stage()
-                    message = f"STAGE {stage_index + 1}"
-                else:
-                    final_cleared = True
+            if stage_index < dungeon_map.BOSS_STAGE_INDEX and exit_rect and player.colliderect(exit_rect) and key_collected:
+                stage_index += 1
+                projectiles.clear()
+                load_stage()
+                message = "보스 등장!" if stage_index == dungeon_map.BOSS_STAGE_INDEX else f"STAGE {stage_index + 1}"
+
         for projectile in projectiles:
             projectile.update(dt, walls)
             for monster in stage_monsters:
@@ -386,11 +374,22 @@ def main():
                     break
         projectiles = [projectile for projectile in projectiles if projectile.active]
 
-        draw_dungeon(screen, title_font, small_font, room_rect, walls, hp=combat_system.hp,
+        if stage_index == dungeon_map.BOSS_STAGE_INDEX and reward_chest is None:
+            boss = next((monster for monster in stage_monsters if isinstance(monster, monster_types.SkeletonMage)), None)
+            if boss is not None and not boss.alive:
+                reward_chest = pygame.Rect(0, 0, 34, 28)
+                reward_chest.center = boss.rect.center
+                message = "보스를 물리쳤다! 보상 상자를 획득하세요."
+        if reward_chest is not None and player.colliderect(reward_chest):
+            final_cleared = True
+            message = "보상 획득! 던전 클리어!"
+
+        draw_dungeon(screen, title_font, small_font, room_rect, hp=combat_system.hp,
                      game_over=combat_system.game_over, stage_index=stage_index,
                      key_collected=key_collected, laser_collected=laser_collected,
                      speed_remaining=speed_remaining, shield_remaining=combat_system.shield_remaining,
-                     message=message, final_cleared=final_cleared, elapsed_time=elapsed)
+                     message=message, final_cleared=final_cleared, elapsed_time=elapsed,
+                     exit_rect=exit_rect)
         for rect in key_rects:
             draw_key(screen, rect)
         for item_type, rects in item_rects.items():
@@ -400,12 +399,14 @@ def main():
             if isinstance(monster, monster_types.SkeletonMage):
                 monster.draw_telegraph(screen, floor_rect)
             monster.draw(screen)
+        if reward_chest is not None:
+            draw_reward_chest(screen, reward_chest)
         for projectile in projectiles:
             projectile.draw(screen)
         if combat_system.shield_remaining > 0:
             pygame.draw.circle(screen, SHIELD_COLOR, player.center, 20, 3)
         draw_adventurer(screen, player, facing_left, False, 0, attack_direction, attack_remaining)
-        draw_sword_energy(screen, player, attack_direction, max(0.0, attack_remaining))
+        draw_sword_energy(screen, player, attack_direction, attack_remaining)
         touch_input.draw(screen)
         pygame.display.flip()
     pygame.quit()

@@ -13,6 +13,20 @@ DUNGEON_MAP = [
     "###############",
 ]
 
+BOSS_ROOM_MAP = [
+    "#################",
+    "#...............#",
+    "#...............#",
+    "#...............#",
+    "#...............#",
+    "#S..............#",
+    "#...............#",
+    "#...............#",
+    "#...............#",
+    "#...............#",
+    "#################",
+]
+
 STAGE_MAPS = (
     DUNGEON_MAP,
     [
@@ -47,9 +61,11 @@ STAGE_MAPS = (
         "#B..#####...#..G..E#",
         "####################",
     ],
+    BOSS_ROOM_MAP,
 )
 
 TILE_SIZE = 40
+BOSS_STAGE_INDEX = 3
 
 
 def get_stage_count():
@@ -125,7 +141,8 @@ def get_monster_spawns(floor_rect, stage_index=0):
     spawns_by_stage = (
         (("goblin", 3, 1), ("orc", 10, 7)),
         (("goblin", 7, 5), ("orc", 14, 11)),
-        (("goblin", 6, 5), ("orc", 6, 9), ("skeleton_mage", 7, 7)),
+        (("goblin", 6, 5), ("orc", 6, 9)),
+        (("skeleton_mage", 13, 5),),
     )
     spawns = spawns_by_stage[max(0, min(stage_index, len(spawns_by_stage) - 1))]
     return [
