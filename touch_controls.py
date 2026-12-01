@@ -7,51 +7,47 @@ INTRO_FADE_DURATION_MS = 3000
 CLEAR_TITLE = "ALL STAGE CLEAR!"
 
 
-def _ornament_text(text, font, color, size=None):
-    """Render bold fantasy lettering with a shaded bevel and moss-like flecks."""
-    if size is not None:
-        font = pygame.font.SysFont(("georgia", "serif"), size, bold=True, italic=True)
-    rendered = font.render(text, True, color)
-    pad = max(8, rendered.get_height() // 5)
-    canvas = pygame.Surface((rendered.get_width() + pad * 2,
-                             rendered.get_height() + pad * 2), pygame.SRCALPHA)
-    rect = rendered.get_rect(center=canvas.get_rect().center)
+def _ornament_text(text, font, color):
+    """Draw bold fantasy lettering with a raised edge, gold fill, moss, and cracks."""
+    glyph = font.render(text, True, (255, 255, 255))
+    pad = max(9, glyph.get_height() // 4)
+    canvas = pygame.Surface((glyph.get_width() + pad * 2, glyph.get_height() + pad * 2), pygame.SRCALPHA)
+    rect = glyph.get_rect(topleft=(pad, pad))
 
-    # Deep shadow and dark green edge give the letters a carved, raised look.
-    for dx, dy, shade in ((5, 7, (8, 7, 13, 230)), (3, 4, (39, 27, 38, 255)),
-                          (-1, -1, (52, 83, 54, 255))):
-        canvas.blit(rendered, rect.move(dx, dy), special_flags=pygame.BLEND_RGBA_MULT)
-        # Tint the offset copy while retaining the glyph alpha.
-        tinted = rendered.copy()
-        tinted.fill(shade, special_flags=pygame.BLEND_RGBA_MULT)
-        canvas.blit(tinted, rect.move(dx, dy))
+    def tinted_glyph(tint):
+        layer = glyph.copy()
+        layer.fill(tint, special_flags=pygame.BLEND_RGBA_MULT)
+        return layer
 
-    # Gold-to-ivory vertical fill, masked by the font shape.
-    fill = pygame.Surface(rendered.get_size(), pygame.SRCALPHA)
-    height = max(1, rendered.get_height())
+    canvas.blit(tinted_glyph((10, 8, 12, 230)), rect.move(5, 7))
+    canvas.blit(tinted_glyph((43, 30, 35, 255)), rect.move(3, 4))
+    canvas.blit(tinted_glyph((55, 91, 56, 255)), rect.move(-2, -2))
+
+    fill = pygame.Surface(glyph.get_size(), pygame.SRCALPHA)
+    height = max(1, glyph.get_height())
     for y in range(height):
         t = y / height
-        band = (round(179 + 66 * t), round(206 - 46 * t), round(131 - 57 * t), 255)
-        pygame.draw.line(fill, band, (0, y), (rendered.get_width(), y))
-    fill.blit(rendered, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        shade = (round(255 - 50 * t), round(232 - 54 * t), round(168 - 50 * t), 255)
+        pygame.draw.line(fill, shade, (0, y), (glyph.get_width(), y))
+    fill.blit(glyph, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     canvas.blit(fill, rect)
 
-    # Small irregular moss flecks on the upper edges and fine cracks across the face.
-    seed = sum(ord(char) for char in text)
-    for index in range(max(4, rendered.get_width() // 26)):
-        x = pad + (seed * (index + 7) + index * 37) % max(1, rendered.get_width())
-        y = pad + (seed * (index + 3) + index * 13) % max(1, rendered.get_height() // 2)
-        if rendered.get_at((x - pad, y - pad)).a:
-            pygame.draw.circle(canvas, (100, 145, 75, 235), (x, y), 1 + index % 2)
-    for index in range(max(2, rendered.get_width() // 150)):
-        x = pad + (seed * (index + 11) + 71) % max(1, rendered.get_width())
-        y = pad + (seed * (index + 5) + 29) % max(1, rendered.get_height())
-        pygame.draw.line(canvas, (75, 57, 48, 200), (x, y), (x + 4, y + 7), 1)
+    # Deterministic decorative moss flecks and small stone-like cracks.
+    seed = sum(map(ord, text))
+    for i in range(max(4, glyph.get_width() // 30)):
+        x = (seed * (i + 7) + i * 37) % max(1, glyph.get_width())
+        y = (seed * (i + 3) + i * 13) % max(1, height // 2)
+        if glyph.get_at((x, y)).a:
+            pygame.draw.circle(canvas, (102, 151, 77, 255), (pad + x, pad + y), 1 + i % 2)
+    for i in range(max(2, glyph.get_width() // 160)):
+        x = (seed * (i + 11) + 71) % max(1, glyph.get_width())
+        y = (seed * (i + 5) + 29) % height
+        pygame.draw.line(canvas, (89, 61, 43, 230), (pad + x, pad + y), (pad + x + 4, pad + y + 7), 1)
     return canvas
 
 
 class _ClearTitleFont:
-    """Pass-through pygame font that decorates the game's final-clear heading."""
+    """Decorate only the existing all-stages-clear title in main.py."""
 
     def __init__(self, font):
         self._font = font
@@ -67,8 +63,6 @@ class _ClearTitleFont:
         return getattr(self._font, name)
 
 
-# Main's existing final-clear heading uses SysFont("malgungothic", 36).
-# Decorate only that heading; leave all other game and UI fonts unchanged.
 _original_sysfont = pygame.font.SysFont
 
 
@@ -106,7 +100,7 @@ class TouchControls:
         progress = min(1.0, elapsed / INTRO_FADE_DURATION_MS)
         alpha = round(255 * progress)
 
-        title_font = pygame.font.SysFont(("georgia", "serif"), max(34, min(64, width // 12)),
+        title_font = pygame.font.SysFont("georgia,serif", max(34, min(64, width // 12)),
                                          bold=True, italic=True)
         title = _ornament_text("DUNGEON ESCAPE", title_font, (255, 242, 220))
         title.set_alpha(alpha)
@@ -120,7 +114,7 @@ class TouchControls:
             pygame.draw.rect(screen, (165, 190, 123), self.start_button_rect, 3, border_radius=18)
             pygame.draw.rect(screen, (83, 111, 76), self.start_button_rect.inflate(-10, -10),
                              1, border_radius=13)
-            label_font = pygame.font.SysFont(("georgia", "serif"), 28, bold=True)
+            label_font = pygame.font.SysFont("malgungothic", 28, bold=True)
             label = label_font.render("게임 시작", True, (255, 238, 195))
             screen.blit(label, label.get_rect(center=self.start_button_rect.center))
         else:
@@ -136,8 +130,8 @@ class TouchControls:
                 self.intro_active = False
                 return True
         if event.type == pygame.FINGERDOWN:
-            point = (event.x * self.screen_size[0], event.y * self.screen_size[1])
-            if self.start_button_rect.collidepoint(point):
+            position = (event.x * self.screen_size[0], event.y * self.screen_size[1])
+            if self.start_button_rect.collidepoint(position):
                 self.intro_active = False
                 return True
         return False
@@ -239,6 +233,6 @@ class TouchControls:
         pygame.draw.circle(overlay, (255, 220, 220, 210), attack_center, attack_radius,
                            max(2, round(3 * scale)))
         label_font = pygame.font.Font(None, max(18, round(25 * scale)))
-        overlay.blit(label_font.render("ATK", True, (255, 255, 255)),
-                     pygame.font.Font(None, max(18, round(25 * scale))).render("ATK", True, (255, 255, 255)).get_rect(center=attack_center))
+        attack_label = label_font.render("ATK", True, (255, 255, 255))
+        overlay.blit(attack_label, attack_label.get_rect(center=attack_center))
         screen.blit(overlay, (0, 0))
