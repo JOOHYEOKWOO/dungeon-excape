@@ -65,18 +65,14 @@ class Monster:
         rows = self.sprite
         sprite_width = max(map(len, rows))
         block = min(PIXEL_SIZE, max(1, self.rect.width // sprite_width))
-        sprite_height = len(rows) * block
         left = self.rect.centerx - sprite_width * block // 2
-        top = self.rect.centery - sprite_height // 2
+        top = self.rect.centery - len(rows) * block // 2
         for row_index, row in enumerate(rows):
             for column, pixel in enumerate(row):
                 color = self.palette.get(pixel)
                 if color is not None:
-                    pygame.draw.rect(
-                        screen,
-                        color,
-                        (left + column * block, top + row_index * block, block, block),
-                    )
+                    pygame.draw.rect(screen, color,
+                        (left + column * block, top + row_index * block, block, block))
         bar = pygame.Rect(self.rect.left, self.rect.top - 6, self.rect.width, 3)
         pygame.draw.rect(screen, (65, 30, 30), bar)
         bar.width = round(bar.width * self.hp / self.max_hp)
@@ -93,8 +89,7 @@ class Goblin(Monster):
         "...gggg...",
         "..gggggg..",
         ".gssssssg.",
-        ".sseesse s".replace(" ", ""),
-        ".sseesse s".replace(" ", ""),
+        ".sseesss.",
         "..gggggg..",
         "..gggggg..",
         ".gggggggg.",
@@ -111,9 +106,9 @@ class Orc(Monster):
     sprite = (
         "...ooooo...",
         "..oooooooo.",
-        ".oosss ssoo.".replace(" ", ""),
-        ".ssseesse ss".replace(" ", ""),
-        ".ssseesse ss".replace(" ", ""),
+        ".oossssoo.",
+        ".ssseesss.",
+        ".ssssssss.",
         "..ssssssoo.",
         ".ooooooooo.",
         ".ooobboooo.",
@@ -134,7 +129,7 @@ class MageAttackZone:
 
     def update(self, delta_time):
         self.remaining = max(0.0, self.remaining - delta_time)
-        return self.remaining == 0.0
+        return self.remaining <= 0.0
 
     def hits(self, target_rect):
         closest_x = max(target_rect.left, min(self.center.x, target_rect.right))
@@ -144,7 +139,6 @@ class MageAttackZone:
 
     def draw(self, screen):
         progress = 1.0 - self.remaining / MAGE_TELEGRAPH_DURATION
-        # 1초 동안 투명한 연분홍에서 선명한 빨강으로 진해진다.
         alpha = round(45 + 190 * progress)
         red = 150 + round(105 * progress)
         diameter = self.radius * 2 + 4
@@ -152,7 +146,8 @@ class MageAttackZone:
         center = diameter // 2
         pygame.draw.circle(marker, (red, 20, 28, alpha), (center, center), self.radius)
         pygame.draw.circle(marker, (255, 35, 40, min(255, alpha + 15)),
-                           (center, center), self.radius, max(2, round(2 + progress * 3)))
+                           (center, center), self.radius,
+                           max(2, round(2 + progress * 3)))
         screen.blit(marker, (round(self.center.x - center), round(self.center.y - center)))
 
 
@@ -161,9 +156,8 @@ class SkeletonMage(Monster):
         "....wwwww....",
         "...wwwwwww...",
         "..wwsssssww..",
-        "..wsssss ssw.".replace(" ", ""),
-        "..wssseesssw..",
-        "..wssseesssw..",
+        "..wsssssssw..",
+        "..wssseessw..",
         "..wsssssssw..",
         "...wwwww...",
         "..ppppppppp..",
@@ -219,7 +213,6 @@ class SkeletonMage(Monster):
                 unresolved.append(zone)
         self.attack_zones = unresolved
         if not self.attack_zones:
-            # 다음 3곳 공격은 현재 공격의 1초 예고와 피해 판정이 끝난 뒤 2초 후 시작한다.
             self.attack_cooldown = MAGE_ATTACK_COOLDOWN
         return hit_player
 
@@ -231,3 +224,14 @@ class SkeletonMage(Monster):
         super().reset()
         self.attack_cooldown = MAGE_ATTACK_COOLDOWN
         self.attack_zones = []
+
+
+def create_monster(kind, spawn_rect):
+    constructors = {
+        "goblin": Goblin,
+        "orc": Orc,
+        "skeleton_mage": SkeletonMage,
+    }
+    if kind not in constructors:
+        raise ValueError(f"Unknown monster kind: {kind}")
+    return constructors[kind](spawn_rect)
