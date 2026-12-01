@@ -63,14 +63,44 @@ class Monster:
     @staticmethod
     def _cell_for(point, grid):
         tile, origin_x, origin_y, columns, rows, _ = grid
-        column = round((point[0] - origin_x) / tile - 0.5)
-        row = round((point[1] - origin_y) / tile - 0.5)
+        column = int((point[0] - origin_x) // tile)
+        row = int((point[1] - origin_y) // tile)
         return max(0, min(columns - 1, column)), max(0, min(rows - 1, row))
 
     @staticmethod
-    def _find_path(start, goal, grid):
+    def _cell_center(cell, grid):
+        tile, origin_x, origin_y, _, _, _ = grid
+        column, row = cell
+        return pygame.Vector2(origin_x + (column + 0.5) * tile,
+                              origin_y + (row + 0.5) * tile)
+
+    @staticmethod
+    def _cell_is_clear(cell, grid, walls, size):
+        center = Monster._cell_center(cell, grid)
+        body = pygame.Rect(0, 0, size, size)
+        body.center = (round(center.x), round(center.y))
+        return not any(body.colliderect(wall) for wall in walls)
+
+    @staticmethod
+    def _nearest_clear_cell(cell, grid, walls, size):
+        _, _, _, columns, rows, _ = grid
+        candidates = []
+        for row in range(rows):
+            for column in range(columns):
+                candidate = (column, row)
+                if Monster._cell_is_clear(candidate, grid, walls, size):
+                    distance = abs(column - cell[0]) + abs(row - cell[1])
+                    candidates.append((distance, candidate))
+        return min(candidates, default=(None, None), key=lambda entry: entry[0])[1]
+
+    @staticmethod
+    def _find_path(start, goal, grid, walls=None, size=1):
         tile, origin_x, origin_y, columns, rows, blocked = grid
-        if start in blocked or goal in blocked:
+        walls = walls or []
+        if walls:
+            start = Monster._nearest_clear_cell(start, grid, walls, size)
+            goal = Monster._nearest_clear_cell(goal, grid, walls, size)
+        if start is None or goal is None or start in blocked or goal in blocked:
             return []
         queue = deque([start])
         previous = {start: None}
@@ -85,6 +115,8 @@ class Monster:
                 if (x < 0 or y < 0 or x >= columns or y >= rows
                         or next_cell in blocked or next_cell in previous):
                     continue
+                if walls and not Monster._cell_is_clear(next_cell, grid, walls, size):
+                    continue
                 previous[next_cell] = current
                 queue.append(next_cell)
         if goal not in previous:
@@ -95,27 +127,25 @@ class Monster:
             path.append(cell)
             cell = previous[cell]
         path.reverse()
-        return [
-            pygame.Vector2(origin_x + (column + 0.5) * tile,
-                           origin_y + (row + 0.5) * tile)
-            for column, row in path
-        ]
+        return [Monster._cell_center(cell, grid) for cell in path]
 
     def _move_to(self, waypoint, delta_time, walls, bounds):
         delta = pygame.Vector2(waypoint) - self.position
-        if delta.length_squared() <= 1:
+        distance = delta.length()
+        if distance <= 1:
             return True
-        delta.scale_to_length(min(delta.length(), self.speed * delta_time))
+        if distance > self.speed * delta_time:
+            delta.scale_to_length(self.speed * delta_time)
+        moved = False
         for axis in (0, 1):
-            old = self.position[axis]
-            self.position[axis] += delta[axis]
-            self.rect.center = (round(self.position.x), round(self.position.y))
-            self.rect.clamp_ip(bounds)
-            self.position.update(self.rect.center)
-            if any(self.rect.colliderect(wall) for wall in walls):
-                self.position[axis] = old
-                self.rect.center = (round(self.position.x), round(self.position.y))
-        return self.position.distance_to(waypoint) <= max(2, self.speed * delta_time)
+            candidate = self.rect.copy()
+            candidate[axis] += round(delta[axis])
+            candidate.clamp_ip(bounds)
+            if not any(candidate.colliderect(wall) for wall in walls):
+                self.rect = candidate
+                moved = True
+        self.position.update(self.rect.center)
+        return self.position.distance_to(waypoint) <= max(2, self.speed * delta_time) or not moved
 
     def move_toward(self, target_rect, delta_time, walls, bounds):
         if not self.alive:
@@ -128,11 +158,10 @@ class Monster:
         target_cell = self._cell_for(target_rect.center, grid)
         start_cell = self._cell_for(self.position, grid)
         self._path_refresh = max(0.0, self._path_refresh - delta_time)
-        if (not self._path or target_cell != self._path_target_cell
-                or self._path_refresh <= 0 or start_cell == self._path_target_cell):
-            self._path = self._find_path(start_cell, target_cell, grid)
+        if not self._path or target_cell != self._path_target_cell or self._path_refresh <= 0:
+            self._path = self._find_path(start_cell, target_cell, grid, walls, self.rect.width)
             self._path_target_cell = target_cell
-            self._path_refresh = 0.3
+            self._path_refresh = 0.15
 
         while self._path:
             if self._move_to(self._path[0], delta_time, walls, bounds):
