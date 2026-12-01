@@ -230,6 +230,49 @@ def draw_reward_chest(screen, rect):
     pygame.draw.circle(screen, (255, 226, 130), (rect.centerx, rect.centery + 1), 2)
 
 
+def draw_cave_tile(screen, rect, tile, column, row):
+    """Paint a readable cave tile with deterministic rock, damp stone, and moss details."""
+    seed = (column * 92821 + row * 68917) & 0xFFFFFFFF
+    if tile == "#":
+        pygame.draw.rect(screen, (47, 42, 42), rect)
+        inset = 2 + seed % 4
+        points = ((rect.left + inset, rect.top + 4),
+                  (rect.left + rect.width // 3, rect.top + inset),
+                  (rect.right - 4, rect.top + 3 + seed % 5),
+                  (rect.right - inset, rect.top + rect.height // 2),
+                  (rect.right - 4, rect.bottom - 4),
+                  (rect.left + rect.width // 2, rect.bottom - inset),
+                  (rect.left + 3, rect.bottom - 3),
+                  (rect.left + inset, rect.top + rect.height // 2))
+        pygame.draw.polygon(screen, (78, 67, 59), points)
+        pygame.draw.lines(screen, (119, 96, 73), True, points, 2)
+        pygame.draw.line(screen, (48, 45, 43), (rect.left + 6, rect.top + rect.height // 2),
+                         (rect.left + rect.width // 2, rect.top + 8), 2)
+        pygame.draw.polygon(screen, (56, 76, 52),
+                            ((rect.left + 4, rect.bottom - 5),
+                             (rect.left + 12 + seed % 8, rect.bottom - 7),
+                             (rect.left + 17, rect.bottom - 2)))
+        for i in range(3):
+            x = rect.left + 5 + (seed >> (i * 3) & 0xF) % max(1, rect.width - 10)
+            y = rect.top + 5 + (seed >> (i * 5 + 2) & 0xF) % max(1, rect.height - 10)
+            pygame.draw.circle(screen, (104, 85, 68), (x, y), 1 + (seed >> i & 1))
+    else:
+        pygame.draw.rect(screen, (31, 39, 38), rect)
+        pygame.draw.rect(screen, (42, 51, 47), rect.inflate(-3, -3))
+        pygame.draw.line(screen, (54, 63, 54), (rect.left + 5, rect.top + 9),
+                         (rect.left + 12 + seed % 12, rect.top + 7 + seed % 5), 1)
+        pygame.draw.line(screen, (26, 33, 33), (rect.left + 9, rect.bottom - 5),
+                         (rect.left + 15 + seed % 10, rect.bottom - 13), 1)
+        if seed % 7 == 0:
+            pygame.draw.circle(screen, (52, 91, 72), (rect.centerx + (seed % 9) - 4, rect.centery), 2)
+        if row > 0 and seed % 11 == 0:
+            pygame.draw.polygon(screen, (73, 82, 68),
+                                ((rect.centerx - 5, rect.top + 1),
+                                 (rect.centerx + 5, rect.top + 1),
+                                 (rect.centerx, rect.top + 9)))
+    pygame.draw.rect(screen, (20, 25, 26), rect, 1)
+
+
 def draw_dungeon(screen, title_font, small_font, room_rect, hp=MAX_HP, game_over=False,
                  stage_index=0, key_collected=False, laser_collected=False,
                  speed_remaining=0.0, shield_remaining=0.0, message="",
@@ -246,14 +289,13 @@ def draw_dungeon(screen, title_font, small_font, room_rect, hp=MAX_HP, game_over
     screen.blit(small_font.render(f"TIME {format_clear_time(elapsed_time)}", True, TEXT), (650, 54))
     draw_active_effects(screen, small_font, speed_remaining, shield_remaining)
 
-    pygame.draw.rect(screen, WALL, room_rect, border_radius=8)
+    pygame.draw.rect(screen, (38, 34, 34), room_rect, border_radius=10)
     floor = room_rect.inflate(-18, -18)
-    pygame.draw.rect(screen, FLOOR, floor)
+    pygame.draw.rect(screen, (21, 28, 29), floor)
     for row, line in enumerate(dungeon_map.get_stage_map(stage_index)):
         for column, tile in enumerate(line):
             rect = dungeon_map.tile_rect(column, row, floor, stage_index)
-            pygame.draw.rect(screen, WALL if tile == "#" else FLOOR, rect)
-            pygame.draw.rect(screen, WALL_EDGE if tile == "#" else FLOOR_LINE, rect, 1)
+            draw_cave_tile(screen, rect, tile, column, row)
     if exit_rect is not None:
         draw_dungeon_gate(screen, exit_rect)
 
@@ -327,10 +369,30 @@ def main():
                     game_started = True
             continue
 
+        if final_cleared:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    running = False
+                elif touch_input.handle_clear_event(event):
+                    stage_index = 0
+                    combat_system.reset(stage_monsters)
+                    key_collected = laser_collected = final_cleared = False
+                    speed_remaining = laser_cooldown = elapsed = 0.0
+                    projectiles.clear()
+                    message = ""
+                    load_stage()
+                    touch_input.reset_intro()
+                    game_started = False
+            if running and final_cleared:
+                touch_input.draw_clear(screen, format_clear_time(elapsed))
+            continue
+
         attack_remaining = max(0.0, attack_remaining - dt)
         speed_remaining = max(0.0, speed_remaining - dt)
         laser_cooldown = max(0.0, laser_cooldown - dt)
-        if not final_cleared and not combat_system.game_over:
+        if not combat_system.game_over:
             elapsed += dt
         attack_requested = False
         for event in pygame.event.get():
